@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мосполитех — крестики-нолики 3D</title>
+<link rel="stylesheet" href="/style.css?v=6">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/":"/vendor/"}}</script>
+</head>
+<body>
+<header><a class="brand" href="/"><span>МОСПОЛИТЕХ</span></a><span class="tag">КРЕСТИКИ-НОЛИКИ · 3D</span><span id="identity">Гость</span></header>
+<main>
+<section class="arena" aria-label="Трёхмерное игровое поле"><div class="arena-top"><span class="live">● ЖИВОЕ ПОЛЕ</span><button id="focus-last" class="subtle" hidden>К последнему ходу</button><button id="reset-view" class="subtle">↺ Сбросить вид</button></div><div id="scene"></div><div class="arena-bottom" id="camera-help"><span>↔ Потяни, чтобы вращать</span><span>Прокрути для масштаба</span></div></section>
+<aside>
+<section class="panel" id="login-panel"><div class="eyebrow">01 / ПРИСОЕДИНЯЙСЯ</div><h2>Как тебя зовут?</h2><form id="login"><label for="name">Имя игрока</label><input id="name" maxlength="24" placeholder="Например, Саша" required autocomplete="nickname"><button class="primary">Войти в игру ↗</button></form><p class="small">Профиль сохранится в этом браузере.</p></section>
+<section class="panel" id="lobby" hidden><div class="eyebrow">01 / ВЫБЕРИ КОМНАТУ</div><h2>Начнём игру</h2><label for="mode">Фигура поля</label><select id="mode"><option value="cylinder">Цилиндр · 3 × 3</option><option value="torus">Тор · 3 × 3</option><option value="cone">Конус · 3 × 3</option><option value="plane">Бесконечная плоскость · ∞</option></select><p id="mode-hint" class="small">Три в ряд. Края соединены вокруг цилиндра.</p><button id="create" class="primary">Создать комнату +</button><div class="divider">или по коду друга</div><form id="join"><label for="code">Код комнаты</label><div class="input-row"><input id="code" maxlength="8" placeholder="A1B2C3D4" required><button class="secondary">Войти →</button></div></form></section>
+<section class="panel" id="room" hidden><div class="eyebrow">02 / КОМНАТА <span id="room-code"></span></div><p id="room-mode" class="small"></p><div class="room-heading"><h2 id="status">Ожидаем игрока</h2><span id="role" class="pill"></span></div><div id="players"></div><button id="copy" class="secondary full">Скопировать приглашение ↗</button><button id="rematch" class="primary" hidden>Новая партия ↺</button><button id="leave" class="subtle full">Вернуться в лобби</button></section>
+</aside>
+<details class="history-panel"><summary>История партий</summary><div class="history-content"><button id="history-refresh" class="subtle">Обновить ↻</button><div id="history" class="small">Войди, чтобы увидеть историю.</div></div></details>
+</main><div id="notice" role="status" aria-live="polite" hidden></div>
+<script type="module" src="/app.js?v=6"></script>
+</body></html>
