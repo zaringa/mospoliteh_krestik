@@ -1,0 +1,7 @@
+.git
+.agents
+.codex
+.aws
+__pycache__
+data
+tests

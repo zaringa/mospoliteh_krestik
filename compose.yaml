@@ -1,0 +1,11 @@
+services:
+  game:
+    build: .
+    network_mode: bridge
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - orbit-data:/data
+    restart: unless-stopped
+volumes:
+  orbit-data:
