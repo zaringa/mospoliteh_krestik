@@ -1,61 +1,116 @@
+import {BrowserGame} from './browser-game.js';
+
 const $ = id => document.getElementById(id);
-const previewMode=new URL(location.href).searchParams.get('mode');
-if(['cylinder','torus','cone','plane'].includes(previewMode))$('mode').value=previewMode;
+const previewMode = new URL(location.href).searchParams.get('mode');
+if (['cylinder','torus','cone','plane'].includes(previewMode)) $('mode').value = previewMode;
 const modeName = mode => ({cylinder:'Цилиндр',torus:'Тор',cone:'Конус',plane:'Бесконечная плоскость'}[mode] || mode);
-let token = localStorage.getItem('orbit-token'), me, state, busy = false, render3D = () => {}, pollError = false;
-let roomCode = new URL(location.href).searchParams.get('room') || localStorage.getItem('orbit-room');
-let noticeTimer;
-function notice(text) { $('notice').textContent = text; $('notice').hidden = false; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => $('notice').hidden = true, 4500); }
-async function api(path, data) {
-  const response = await fetch('/api' + path, {method:data === undefined ? 'GET':'POST', headers:{'Content-Type':'application/json', ...(token ? {Authorization:'Bearer '+token} : {})}, ...(data === undefined ? {} : {body:JSON.stringify(data)})});
-  const result = await response.json();
-  if (!response.ok) { if(response.status===401){token=null;localStorage.removeItem('orbit-token');me=null;state=null;render();} throw new Error(result.error || 'Ошибка сервера'); }
-  return result;
+let state, busy = false, render3D = () => {}, noticeTimer;
+let roomCode = new URL(location.href).searchParams.get('room');
+const client = new BrowserGame({onState: next => {setRoom(next); loadHistory();}, onNotice: notice});
+let me = client.me;
+function notice(text) {
+  $('notice').textContent = text; $('notice').hidden = false;
+  clearTimeout(noticeTimer); noticeTimer = setTimeout(() => $('notice').hidden = true, 7000);
 }
-async function action(fn) { if(busy) return; busy=true; render(); try { await fn(); } catch(e) { notice(e.message); } finally { busy=false;render(); } }
-function setRoom(next) { state=next;roomCode=next.code;localStorage.setItem('orbit-room',roomCode);const url=new URL(location.href);url.searchParams.set('room',roomCode);history.replaceState(null,'',url); render(); }
-function canMove() { return me && state && state.players.O && state.game.status === 'playing' && state.role === state.game.turn && !busy; }
+async function copyInvitation() {
+  const url = new URL(location.pathname, location.origin);
+  if (state && !state.local) url.searchParams.set('room', state.code);
+  try { await navigator.clipboard.writeText(url.href); notice('Ссылка скопирована'); }
+  catch { notice('Скопируй ссылку из адресной строки браузера'); }
+}
+async function action(fn) {
+  if (busy) return;
+  busy = true; render();
+  try { await fn(); } catch (e) { notice(e.message); }
+  finally { busy = false; render(); }
+}
+function setRoom(next) {
+  state = next; roomCode = next.local ? null : next.code;
+  const url = new URL(location.href);
+  if (roomCode) url.searchParams.set('room', roomCode); else url.searchParams.delete('room');
+  history.replaceState(null, '', url); render();
+}
+function canMove() {
+  return me && state?.connected && state.players.O?.online && state.game.status === 'playing' &&
+    (state.local || state.role === state.game.turn) && !busy;
+}
 async function move(cell) {
-  if(!canMove())return;
-  const plane=state.game.mode==='plane';
-  if(plane ? state.game.board[`${cell.x},${cell.y}`] : state.game.board[cell]!=='.')return;
-  await action(async()=>{setRoom(await api(`/rooms/${roomCode}/moves`,{...(plane?cell:{cell}),game_id:state.game.id}));if(state.game.status==='finished')await loadHistory();});
+  if (!canMove()) return;
+  const plane = state.game.mode === 'plane';
+  if (plane ? state.game.board[`${cell.x},${cell.y}`] : state.game.board[cell] !== '.') return;
+  await action(() => client.move({... (plane ? cell : {cell}), game_id:state.game.id, move_number:state.game.move_number}));
 }
 function render() {
   $('identity').textContent = me ? me.name : 'Гость';
   $('login-panel').hidden = !!me; $('lobby').hidden = !me || !!state; $('room').hidden = !me || !state;
-  const mode=state?.game.mode || $('mode').value;
-  const board=state?.game.board || (mode==='plane'?{}:'.'.repeat(9));
-  if(state) {
-    $('room-code').textContent=state.code;$('role').textContent=state.role==='spectator'?'Наблюдатель':`Ты — ${state.role}`;
-    const g=state.game;
-    $('room-mode').textContent=g.mode==='plane'?'Бесконечная плоскость · три в ряд':`${modeName(g.mode)} · 3 × ${g.board.length/3} · три в ряд`;
-    $('status').textContent=!state.players.O?'Ждём второго игрока':g.status==='finished'?(g.winner==='draw'?'Ничья':`Победа ${g.winner}`):`Ход ${g.turn}${state.role===g.turn?' — твой ход':''}`;
-    $('players').replaceChildren(...['X','O'].map(mark=>{const row=document.createElement('div');row.className='player';const symbol=document.createElement('span');symbol.className='mark';symbol.textContent=mark;const name=document.createElement('span');name.textContent=state.players[mark]?.name || 'Ожидаем подключения…';row.append(symbol,name);return row;}));
-    $('rematch').hidden=!(state.role==='X' && g.status==='finished');$('rematch').disabled=busy;
+  const mode = state?.game.mode || $('mode').value;
+  const board = state?.game.board || (mode === 'plane' ? {} : '.'.repeat(9));
+  if (state) {
+    const g = state.game;
+    $('room-label').textContent = state.local ? '02 / ИГРА ВДВОЁМ' : '02 / КОМНАТА';
+    $('room-code').textContent = state.code;
+    $('role').textContent = state.local ? 'X + O' : state.role === 'spectator' ? 'Наблюдатель' : `Ты — ${state.role}`;
+    $('room-mode').textContent = g.mode === 'plane' ? 'Бесконечная плоскость · три в ряд' : `${modeName(g.mode)} · 3 × 3 · три в ряд`;
+    $('status').textContent = !state.connected ? 'Связь с комнатой потеряна' : !state.players.O ? 'Ждём второго игрока' :
+      g.status === 'finished' ? (g.winner === 'draw' ? 'Ничья' : `Победа ${g.winner}`) :
+      !state.players.O.online ? 'Ждём возвращения игрока O' : `Ход ${g.turn}${!state.local && state.role === g.turn ? ' — твой ход' : ''}`;
+    $('players').replaceChildren(...['X','O'].map(mark => {
+      const row = document.createElement('div'); row.className = 'player';
+      const symbol = document.createElement('span'); symbol.className = 'mark'; symbol.textContent = mark;
+      const name = document.createElement('span'), player = state.players[mark];
+      name.textContent = player ? player.name + (player.online ? '' : ' · не в сети') : 'Ожидаем подключения…';
+      row.append(symbol, name); return row;
+    }));
+    $('copy').hidden = state.local;
+    $('rematch').hidden = !(state.canRematch && g.status === 'finished'); $('rematch').disabled = busy;
+    $('reconnect').hidden = state.local || state.role === 'X' || state.connected; $('reconnect').disabled = busy;
+    $('room-hint').textContent = state.local ? 'Ходите по очереди на этом устройстве.' :
+      'Создатель должен держать эту страницу открытой. Если он закроет её, комната станет недоступна.';
   }
-  $('focus-last').hidden=mode!=='plane';
-  $('camera-help').textContent=mode==='plane'?'ЛКМ — вращать · ПКМ или два пальца — перемещать · Прокрутка — масштаб':'Потяни, чтобы вращать · Прокрути для масштаба';
-  $('create').disabled=busy;render3D(board,state?.game.winning_line || [],mode);
+  $('focus-last').hidden = mode !== 'plane';
+  $('camera-help').textContent = mode === 'plane' ? 'ЛКМ — вращать · ПКМ или два пальца — перемещать · Прокрутка — масштаб' : 'Потяни, чтобы вращать · Прокрути для масштаба';
+  for (const id of ['create', 'local-create', 'mode']) $(id).disabled = busy;
+  $('login').querySelector('button').disabled = busy;
+  $('join').querySelector('button').disabled = busy;
+  $('connecting').hidden = !busy;
+  render3D(board, state?.game.winning_line || [], mode);
 }
-$('login').onsubmit=e=>{e.preventDefault();action(async()=>{const result=await api('/users',{name:$('name').value});token=result.token;me=result.user;localStorage.setItem('orbit-token',token);if(roomCode) await joinRoom(roomCode);await loadHistory();});};
-$('mode').onchange=()=>{$('mode-hint').textContent={
-  cylinder:'Три в ряд. Края соединены вокруг цилиндра.',
-  torus:'Три в ряд. По 3 клетки вокруг сечения и вдоль кольца; оба направления замкнуты.',
-  cone:'Три в ряд. Поле на боковой поверхности: верхние клетки меньше нижних, основание неигровое.',
-  plane:'Поле без краёв. Ставь знаки в любые клетки; побеждают три подряд по горизонтали, вертикали или диагонали.'
-}[$('mode').value];render();};
-$('create').onclick=()=>action(async()=>setRoom(await api('/rooms',{mode:$('mode').value})));
-async function joinRoom(code) { setRoom(await api(`/rooms/${encodeURIComponent(code.trim())}/join`,{})); }
-$('join').onsubmit=e=>{e.preventDefault();action(()=>joinRoom($('code').value));};
-$('leave').onclick=()=>{state=null;roomCode=null;localStorage.removeItem('orbit-room');history.replaceState(null,'',location.pathname);render();};
-$('rematch').onclick=()=>action(async()=>{setRoom(await api(`/rooms/${roomCode}/rematch`,{}));await loadHistory();});
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);notice('Ссылка скопирована');}catch{notice('Скопируй ссылку из адресной строки браузера');}};
-async function loadHistory() { if(!me)return;const games=await api('/history');$('history').replaceChildren();if(!games.length){$('history').textContent='Здесь появятся сыгранные партии.';return;}for(const g of games){const row=document.createElement('div');row.className='history-row';row.textContent=`${modeName(g.mode)} · ${g.x_name} × ${g.o_name || '…'} · ${g.room} · ${g.status==='playing'?'В процессе':g.winner==='draw'?'Ничья':'Победа '+g.winner}`;$('history').append(row);} }
-$('history-refresh').onclick=()=>action(loadHistory);
-async function poll(){try{if(token && roomCode && !busy){const next=await api(`/rooms/${encodeURIComponent(roomCode)}`);if(roomCode===next.code){const changed=state?.game.status!==next.game.status;setRoom(next);if(changed)await loadHistory();}pollError=false;}}catch(e){if(!pollError)notice('Нет обновлений: '+e.message);pollError=true;}finally{setTimeout(poll,1000);}}
+$('login').onsubmit = e => {
+  e.preventDefault();
+  action(async () => {me = client.login($('name').value); if (roomCode) await client.join(roomCode); loadHistory();});
+};
+$('mode').onchange = () => {
+  $('mode-hint').textContent = {
+    cylinder:'Три в ряд. Края соединены вокруг цилиндра.',
+    torus:'Три в ряд. По 3 клетки вокруг сечения и вдоль кольца; оба направления замкнуты.',
+    cone:'Три в ряд. Поле на боковой поверхности: верхние клетки меньше нижних, основание неигровое.',
+    plane:'Поле без краёв. Ставь знаки в любые клетки; побеждают три подряд по горизонтали, вертикали или диагонали.'
+  }[$('mode').value]; render();
+};
+$('local-create').onclick = () => action(() => client.createLocal($('mode').value, $('second-name').value));
+$('create').onclick = () => action(() => client.createOnline($('mode').value));
+$('join').onsubmit = e => {e.preventDefault(); action(() => client.join($('code').value));};
+$('leave').onclick = () => {
+  client.leave(); state = null; roomCode = null;
+  const url = new URL(location.href); url.searchParams.delete('room'); history.replaceState(null, '', url); render();
+};
+$('rematch').onclick = () => action(() => client.rematch());
+$('reconnect').onclick = () => action(() => client.join(roomCode));
+$('copy').onclick = copyInvitation;
+function loadHistory() {
+  if (!me) return;
+  const games = client.history(); $('history').replaceChildren();
+  if (!games.length) {$('history').textContent = 'Здесь появятся сыгранные партии.'; return;}
+  for (const g of games) {
+    const row = document.createElement('div'); row.className = 'history-row';
+    row.textContent = `${modeName(g.mode)} · ${g.x_name} × ${g.o_name || '…'} · ${g.room} · ${g.status === 'playing' ? 'Не завершена' : g.winner === 'draw' ? 'Ничья' : 'Победа '+g.winner}`;
+    $('history').append(row);
+  }
+}
+$('history-refresh').onclick = loadHistory;
+window.addEventListener('pagehide', () => client.leave());
 async function init3D() {
-  const THREE=await import('three');const {OrbitControls}=await import('three/addons/OrbitControls.js');
+  const [THREE,{OrbitControls}]=await Promise.all([import('three'),import('three/addons/OrbitControls.js')]);
   const container=$('scene'),scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(38,1,.1,1000);
   const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));container.append(renderer.domElement);
   camera.position.set(4.8,3.2,6.6);const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.enablePan=false;controls.minDistance=4;controls.maxDistance=12;controls.minPolarAngle=.35;controls.maxPolarAngle=Math.PI-.35;
@@ -253,5 +308,16 @@ async function init3D() {
     renderer.render(scene,camera);
   });
 }
-$('mode').dispatchEvent(new Event('change'));init3D().catch(()=>{const message=document.createElement('p');message.textContent='3D недоступно. Включи WebGL в настройках браузера и обнови страницу.';message.style.cssText='padding:100px 35px;color:#c9a4ff';$('scene').append(message);});
-(async()=>{if(token){try{me=await api('/me');if(roomCode)await joinRoom(roomCode);await loadHistory();}catch(e){notice(e.message);}}render();poll();})();
+$('scene-retry').onclick=()=>location.reload();
+$('mode').dispatchEvent(new Event('change'));
+const slowSceneTimer=setTimeout(()=>{$('scene-message').textContent='3D-поле ещё загружается. На медленном соединении это может занять немного времени.';},8000);
+init3D().then(()=>{
+  clearTimeout(slowSceneTimer);$('scene-status').hidden=true;
+}).catch(error=>{
+  clearTimeout(slowSceneTimer);console.error('Не удалось загрузить 3D-поле:',error);
+  $('scene').replaceChildren();$('scene-status').classList.add('failed');
+  $('scene-message').textContent=/webgl/i.test(error.message)?'Браузер не смог включить 3D. Проверь аппаратное ускорение или открой игру в другом браузере.':'Не удалось загрузить 3D-поле. Проверь подключение и обнови страницу.';
+  $('scene-retry').hidden=false;
+});
+render(); loadHistory();
+if (me && roomCode) action(() => client.join(roomCode));

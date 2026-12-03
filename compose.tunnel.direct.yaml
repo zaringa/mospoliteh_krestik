@@ -1,0 +1,14 @@
+# Optional Linux override for a TUN VPN that intercepts Cloudflare connections.
+# Use with compose.yaml and compose.tunnel.yaml; configure the LAN IP in .env.
+services:
+  tunnel:
+    environment:
+      TUNNEL_EDGE_BIND_ADDRESS: "${TUNNEL_EDGE_BIND_ADDRESS:?Set the physical interface IPv4 address in .env}"
+    # Real Cloudflare addresses avoid the VPN's synthetic DNS responses.
+    # Verified against Cloudflare DNS on 2026-12-03. Keep both regions.
+    # https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/
+    extra_hosts:
+      - "region1.v2.argotunnel.com=198.41.192.47"
+      - "region1.v2.argotunnel.com=198.41.192.37"
+      - "region2.v2.argotunnel.com=198.41.200.233"
+      - "region2.v2.argotunnel.com=198.41.200.13"

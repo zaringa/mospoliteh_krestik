@@ -1,0 +1,32 @@
+# Use together with compose.yaml on Linux.
+services:
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    network_mode: host
+    # Match the owner of the token file created by save-tunnel-token.py.
+    user: "${TUNNEL_UID:-1000}:${TUNNEL_GID:-1000}"
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --protocol
+      - http2
+      - --metrics
+      - 127.0.0.1:20241
+      - run
+      - --token-file
+      - /run/secrets/cloudflare_tunnel_token
+    secrets:
+      - cloudflare_tunnel_token
+    depends_on:
+      game:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+secrets:
+  cloudflare_tunnel_token:
+    file: ./.secrets/cloudflare-tunnel.token

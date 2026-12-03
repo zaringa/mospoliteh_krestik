@@ -2,6 +2,9 @@
 .agents
 .codex
 .aws
+.env
+.env.*
+.secrets
 __pycache__
 data
 tests

@@ -1,4 +1,5 @@
 import concurrent.futures
+import gzip
 import json
 from pathlib import Path
 import tempfile
@@ -35,6 +36,33 @@ class GameTests(unittest.TestCase):
 
     def user(self, name):
         return self.request('/users', data={'name': name})[1]['token']
+
+    def test_static_compression_and_cache(self):
+        asset = '/vendor/three.module.js?v=170'
+        expected = (server.ROOT / 'web/vendor/three.module.js').read_bytes()
+        req = Request(self.url + asset, headers={'Accept-Encoding': 'br, gzip'})
+        with urlopen(req) as response:
+            compressed = response.read()
+            self.assertEqual(response.headers['Content-Encoding'], 'gzip')
+            self.assertEqual(response.headers['Vary'], 'Accept-Encoding')
+            self.assertIn('max-age=86400', response.headers['Cache-Control'])
+            self.assertEqual(int(response.headers['Content-Length']), len(compressed))
+            self.assertEqual(gzip.decompress(compressed), expected)
+            self.assertLess(len(compressed), len(expected) // 3)
+        with urlopen(Request(self.url + asset, method='HEAD', headers={'Accept-Encoding': 'gzip'})) as response:
+            self.assertEqual(response.headers['Content-Encoding'], 'gzip')
+            self.assertEqual(int(response.headers['Content-Length']), len(compressed))
+            self.assertEqual(response.read(), b'')
+        for encoding in ('identity', 'gzip;q=0, *;q=1'):
+            with urlopen(Request(self.url + asset, headers={'Accept-Encoding': encoding})) as response:
+                self.assertIsNone(response.headers.get('Content-Encoding'))
+                self.assertEqual(response.read(), expected)
+        with urlopen(Request(self.url + '/api/health', headers={'Accept-Encoding': 'gzip'})) as response:
+            self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            self.assertEqual(json.load(response), {'ok': True})
+        with self.assertRaises(HTTPError) as missing:
+            urlopen(self.url + '/vendor/missing.js')
+        self.assertEqual(missing.exception.headers['Cache-Control'], 'no-store')
 
     def test_wrapped_lines(self):
         self.assertEqual(server.outcome('..XX...X.')[0], 'X') # 2,3,7 diagonal through seam

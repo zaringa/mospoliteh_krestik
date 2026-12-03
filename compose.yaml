@@ -3,7 +3,7 @@ services:
     build: .
     network_mode: bridge
     ports:
-      - "${PORT:-8080}:8080"
+      - "127.0.0.1:${PORT:-8080}:8080"
     volumes:
       - orbit-data:/data
     restart: unless-stopped

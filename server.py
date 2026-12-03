@@ -1,7 +1,10 @@
 """Cylinder XO: dependency-free HTTP API and persistent SQLite storage."""
+import gzip
 import hashlib
+import io
 import json
 import os
+from functools import lru_cache
 from pathlib import Path
 import secrets
 import sqlite3
@@ -16,6 +19,26 @@ LINES = ([tuple(3*r+c for c in range(3)) for r in range(3)] +
          [tuple(3*r+(c+d*r)%3 for r in range(3)) for c in range(3) for d in (-1, 1)])
 
 MODES = {'cylinder': (3, 3), 'torus': (3, 3), 'cone': (3, 3), 'plane': (0, 0)}
+
+def accepts_gzip(header):
+    encodings = {}
+    for item in header.lower().split(','):
+        name, *parameters = item.split(';')
+        quality = 1.0
+        for parameter in parameters:
+            key, _, value = parameter.strip().partition('=')
+            if key == 'q':
+                try:
+                    quality = float(value)
+                except ValueError:
+                    quality = 0.0
+        encodings[name.strip()] = quality
+    return encodings.get('gzip', encodings.get('*', 0)) > 0
+
+@lru_cache(maxsize=16)
+def compressed_asset(path, modified_ns, size):
+    # The file metadata in the cache key invalidates changed assets.
+    return gzip.compress(Path(path).read_bytes(), mtime=0)
 
 def torus_lines(cols=3):
     lines = set()
@@ -96,8 +119,31 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(raw)
 
     def end_headers(self):
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', 'public, max-age=86400' if getattr(self, 'vendor_asset', False) else 'no-store')
+        if getattr(self, 'compressible_asset', False):
+            self.send_header('Vary', 'Accept-Encoding')
         super().end_headers()
+
+    def send_head(self):
+        self.vendor_asset = self.compressible_asset = False
+        path = Path(self.translate_path(self.path))
+        if path.is_file():
+            self.vendor_asset = path.parent == ROOT / 'web/vendor'
+            self.compressible_asset = path.suffix in {'.js', '.css', '.html', '.svg', '.json'}
+            if self.compressible_asset and accepts_gzip(self.headers.get('Accept-Encoding', '')):
+                try:
+                    stat = path.stat()
+                    raw = compressed_asset(str(path), stat.st_mtime_ns, stat.st_size)
+                except OSError:
+                    return super().send_head()
+                self.send_response(200)
+                self.send_header('Content-Type', self.guess_type(str(path)))
+                self.send_header('Content-Encoding', 'gzip')
+                self.send_header('Content-Length', str(len(raw)))
+                self.send_header('Last-Modified', self.date_time_string(stat.st_mtime))
+                self.end_headers()
+                return io.BytesIO(raw)
+        return super().send_head()
 
     def do_GET(self):
         if urlsplit(self.path).path.startswith('/api/'):
@@ -221,5 +267,6 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == '__main__':
     init_db()
     port = int(os.environ.get('PORT', '8080'))
-    print(f'Cylinder XO: http://0.0.0.0:{port}', flush=True)
-    ThreadingHTTPServer(('0.0.0.0', port), Handler).serve_forever()
+    host = os.environ.get('HOST', '127.0.0.1')
+    print(f'Cylinder XO: http://localhost:{port}', flush=True)
+    ThreadingHTTPServer((host, port), Handler).serve_forever()
