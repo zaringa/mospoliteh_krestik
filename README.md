@@ -16,9 +16,15 @@
 
 Адрес проекта после включения Pages: **https://zaringa.github.io/mospoliteh_krestik/**.
 
-В репозитории откройте **Settings → Pages → Build and deployment → Source → GitHub Actions**. Workflow `.github/workflows/pages.yml` проверяет правила игры и публикует только каталог `web` при изменениях в `main`. Его можно запустить вручную через **Actions → Publish game to GitHub Pages → Run workflow**.
+Сайт публикуется из подготовленной ветки `gh-pages`: **Settings → Pages → Build and deployment → Source → Deploy from a branch → gh-pages → / (root)**. В корне этой ветки находятся только файлы из `web`, включая `.nojekyll`. После обновления ветки GitHub автоматически публикует сайт.
 
-Для публикации из ветки можно использовать подготовленную ветку `gh-pages`: **Source → Deploy from a branch → gh-pages → / (root)**. В корне этой ветки должны лежать только файлы из `web`, включая `.nojekyll`. При дальнейших обновлениях используйте один выбранный способ публикации; ветка `gh-pages` не обновляется workflow для `main`.
+Workflow `.github/workflows/check.yml` проверяет правила игры и синтаксис при изменениях в `main`. Чтобы опубликовать новые изменения интерфейса после их проверки и коммита, выполните:
+
+```sh
+npm test
+git push origin main
+git subtree push --prefix=web origin gh-pages
+```
 
 Все пути к стилям, скриптам и модулям относительные: сайт работает и в подпапке `/mospoliteh_krestik/`, и в корне отдельного домена. Собственный домен и Cloudflare для указанного адреса GitHub не требуются.
 

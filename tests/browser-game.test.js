@@ -5,7 +5,7 @@ import {EventEmitter} from 'node:events';
 import {newGame, playMove, winningLines} from '../web/game-rules.js';
 import {BrowserGame} from '../web/browser-game.js';
 
-globalThis.crypto = webcrypto;
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const storage = new Map();
 globalThis.localStorage = {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)};
 const move = (game, cell, mark = game.turn) => playMove(game, mark, {
