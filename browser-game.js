@@ -86,7 +86,8 @@ export class BrowserGame {
     const generation = this.generation;
     const Peer = await loadPeer();
     if (generation !== this.generation) throw new Error('Подключение отменено');
-    const peer = new Peer(id, {debug: 0});
+    // Generate guest IDs locally instead of depending on a separate HTTP request.
+    const peer = new Peer(id || PREFIX + 'guest-' + crypto.randomUUID(), {debug: 0});
     this.peer = peer;
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Онлайн-сервис не отвечает. Попробуй позже или выбери игру на одном устройстве')), 15000);
